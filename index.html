@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NOX Browser</title>
+<style>
+:root{--strip:#dde1e9;--bar:#f6f7f9;--line:#c6ccd7;--ink:#1d2330;--muted:#667085;--accent:#3a4bd1;--hover:#e9ecf2}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{display:flex;flex-direction:column;background:var(--bar);color:var(--ink);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:focus-visible,textarea:focus-visible,dialog input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+
+.ic{display:inline-flex;width:34px;height:34px;align-items:center;justify-content:center;border-radius:8px}
+.ic:hover:not(:disabled){background:var(--hover)}
+.ic:disabled{color:#a3aab8;cursor:default}
+
+#tabs{display:flex;align-items:flex-end;gap:4px;padding:6px 8px 0;background:var(--strip)}
+#tablist{display:flex;gap:2px;overflow-x:auto;min-width:0;scrollbar-width:none}
+#tablist::-webkit-scrollbar{display:none}
+.tab{display:flex;align-items:center;gap:6px;flex:0 0 auto;width:170px;height:34px;padding:0 6px 0 12px;border-radius:8px 8px 0 0;cursor:pointer;color:var(--muted)}
+.tab:hover{background:var(--hover)}
+.tab.active{background:var(--bar);color:var(--ink)}
+.ttl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.x{display:inline-flex;width:22px;height:22px;align-items:center;justify-content:center;border-radius:6px}
+.x:hover{background:#cfd4de}
+#newtab{width:30px;height:30px;margin-bottom:2px}
+
+#bar{display:flex;align-items:center;gap:4px;padding:6px 8px;border-bottom:1px solid var(--line)}
+#addr{flex:1;min-width:0;display:flex;align-items:center;gap:8px;height:34px;padding:0 12px;background:#fff;border:1px solid var(--line);border-radius:17px;color:var(--muted)}
+#addr:focus-within{border-color:var(--accent)}
+#url{flex:1;min-width:0;border:0;outline:0;background:none;font:inherit;color:var(--ink)}
+#make{height:34px;padding:0 12px;border-radius:8px;background:var(--accent);color:#fff;white-space:nowrap}
+#make:hover{background:#2f3ebb}
+
+#view{position:relative;flex:1;background:#fff}
+iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff}
+iframe[hidden]{display:none}
+
+dialog{margin:auto;width:min(560px,92vw);padding:18px;border:1px solid var(--line);border-radius:10px;background:var(--bar);color:var(--ink)}
+dialog::backdrop{background:rgba(29,35,48,.4)}
+dialog h2{margin-bottom:12px;font-size:16px}
+dialog label{display:block;margin-bottom:10px;color:var(--muted)}
+dialog input,dialog textarea{display:block;width:100%;margin-top:4px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);font:inherit}
+dialog textarea{height:200px;resize:vertical;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace}
+#err{min-height:20px;margin-bottom:8px;color:#b42318}
+.row{display:flex;justify-content:flex-end;gap:8px}
+.row button{height:34px;padding:0 14px;border:1px solid var(--line);border-radius:8px}
+.row .primary{background:var(--accent);border-color:var(--accent);color:#fff}
+
+@media (max-width:520px){#make span{display:none}.tab{width:130px}}
+</style>
+</head>
+<body>
+
+<div id="tabs">
+  <div id="tablist"></div>
+  <button id="newtab" class="ic" type="button" aria-label="Новая вкладка" data-icon="plus"></button>
+</div>
+
+<form id="bar">
+  <button id="back" class="ic" type="button" aria-label="Назад" data-icon="back"></button>
+  <button id="fwd" class="ic" type="button" aria-label="Вперёд" data-icon="forward"></button>
+  <button id="reload" class="ic" type="button" aria-label="Обновить" data-icon="reload"></button>
+  <button id="home" class="ic" type="button" aria-label="Домой" data-icon="home"></button>
+  <label id="addr">
+    <span data-icon="site"></span>
+    <input id="url" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="имя.nox" aria-label="Адрес">
+  </label>
+  <button id="make" type="button"><span>Создать сайт</span></button>
+</form>
+
+<main id="view"></main>
+
+<dialog id="dlg">
+  <form id="mk">
+    <h2>Создать сайт</h2>
+    <label>Адрес
+      <input id="mname" type="text" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="мойсайт.nox">
+    </label>
+    <label>HTML страницы
+      <textarea id="mhtml" required spellcheck="false" placeholder="<h1>Привет</h1>"></textarea>
+    </label>
+    <p id="err" role="alert"></p>
+    <div class="row">
+      <button id="cancel" type="button">Отмена</button>
+      <button class="primary" type="submit">Создать сайт</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+(() => {
+'use strict';
+
+const ICONS = {
+  back: '<path d="M15 18l-6-6 6-6"/>',
+  forward: '<path d="M9 6l6 6-6 6"/>',
+  reload: '<path d="M23 4v6h-6"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>',
+  home: '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  site: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16M9 9v11"/>'
+};
+const svg = (name, size = 18) =>
+  `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+
+const $ = s => document.querySelector(s);
+const esc = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const HOME = 'start.nox';
+// Скрипт перехватывает клики по ссылкам внутри сайта и передаёт адрес браузеру.
+const BRIDGE = '<script>document.addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a[href]");if(!a)return;var h=a.getAttribute("href");if(h.charAt(0)==="#")return;e.preventDefault();parent.postMessage({nox:h},"*")})<\/script>';
+
+const tabs = [];
+let active = null;
+
+const page = (title, text) =>
+  `<!DOCTYPE html><meta charset="utf-8"><title>${esc(title)}</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif;color:#1d2330}main{max-width:420px;padding:24px}h1{margin:0 0 8px;font-size:20px}p{margin:0;color:#667085}</style><main><h1>${esc(title)}</h1><p>${esc(text)}</p></main>`;
+
+function normalize(v) {
+  v = v.trim().toLowerCase().replace(/^nox:\/\//, '').replace(/\/+$/, '');
+  if (v && !v.includes('.')) v += '.nox';
+  return v;
+}
+
+function render() {
+  const list = $('#tablist');
+  list.replaceChildren();
+  for (const t of tabs) {
+    const el = document.createElement('div');
+    el.className = 'tab' + (t === active ? ' active' : '');
+    el.title = t.title;
+    el.addEventListener('click', () => activate(t));
+
+    const ttl = document.createElement('span');
+    ttl.className = 'ttl';
+    ttl.textContent = t.loading ? 'Загрузка' : t.title;
+
+    const x = document.createElement('button');
+    x.className = 'x';
+    x.type = 'button';
+    x.setAttribute('aria-label', 'Закрыть вкладку');
+    x.innerHTML = svg('close', 14);
+    x.addEventListener('click', e => { e.stopPropagation(); closeTab(t); });
+
+    el.append(ttl, x);
+    list.append(el);
+  }
+  $('#back').disabled = !active || active.idx <= 0;
+  $('#fwd').disabled = !active || active.idx >= active.hist.length - 1;
+  const u = $('#url');
+  if (active && document.activeElement !== u) u.value = active.name;
+  document.title = (active ? active.title + ' - ' : '') + 'NOX Browser';
+}
+
+async function show(t, name) {
+  const req = ++t.req;
+  t.name = name;
+  t.loading = true;
+  render();
+
+  let html, title = name;
+  try {
+    const r = await fetch('/api/resolve?name=' + encodeURIComponent(name));
+    if (r.ok) {
+      html = await r.text();
+      const m = /<title[^>]*>([^<]*)<\/title>/i.exec(html);
+      if (m && m[1].trim()) title = m[1].trim();
+    } else if (r.status === 404) {
+      title = 'Не найден';
+      html = page('Сайт не найден', 'Адрес ' + name + ' не зарегистрирован.');
+    } else {
+      title = 'Неверный адрес';
+      html = page('Неверный адрес', 'Адрес должен выглядеть как имя.nox');
+    }
+  } catch {
+    title = 'Ошибка';
+    html = page('Нет связи с ядром', 'Запусти программу nox и открой http://127.0.0.1:8080');
+  }
+
+  if (req !== t.req) return;
+  t.title = title;
+  t.loading = false;
+  t.frame.srcdoc = html + BRIDGE;
+  render();
+}
+
+function go(t, input) {
+  const name = normalize(input);
+  if (!name) return;
+  t.hist = t.hist.slice(0, t.idx + 1);
+  t.hist.push(name);
+  t.idx = t.hist.length - 1;
+  return show(t, name);
+}
+
+function step(d) {
+  const t = active;
+  if (!t) return;
+  const i = t.idx + d;
+  if (i < 0 || i >= t.hist.length) return;
+  t.idx = i;
+  show(t, t.hist[i]);
+}
+
+function activate(t) {
+  active = t;
+  tabs.forEach(x => { x.frame.hidden = x !== t; });
+  render();
+}
+
+function newTab(name = HOME) {
+  const frame = document.createElement('iframe');
+  frame.setAttribute('sandbox', 'allow-scripts');
+  frame.title = 'Страница';
+  frame.hidden = true;
+  $('#view').append(frame);
+  const t = { frame, title: 'Новая вкладка', name: '', hist: [], idx: -1, req: 0, loading: false };
+  tabs.push(t);
+  activate(t);
+  go(t, name);
+}
+
+function closeTab(t) {
+  const i = tabs.indexOf(t);
+  tabs.splice(i, 1);
+  t.frame.remove();
+  if (!tabs.length) return newTab();
+  if (t === active) activate(tabs[Math.min(i, tabs.length - 1)]);
+  else render();
+}
+
+document.querySelectorAll('[data-icon]').forEach(el => { el.innerHTML = svg(el.dataset.icon); });
+
+$('#back').addEventListener('click', () => step(-1));
+$('#fwd').addEventListener('click', () => step(1));
+$('#reload').addEventListener('click', () => { if (active && active.idx >= 0) show(active, active.hist[active.idx]); });
+$('#home').addEventListener('click', () => { if (active) go(active, HOME); });
+$('#newtab').addEventListener('click', () => newTab());
+$('#bar').addEventListener('submit', e => {
+  e.preventDefault();
+  $('#url').blur();
+  if (active) go(active, $('#url').value);
+});
+
+window.addEventListener('message', e => {
+  const t = tabs.find(x => x.frame.contentWindow === e.source);
+  if (t && e.data && typeof e.data.nox === 'string') go(t, e.data.nox);
+});
+
+const dlg = $('#dlg');
+$('#make').addEventListener('click', () => {
+  $('#err').textContent = '';
+  dlg.showModal();
+  $('#mname').focus();
+});
+$('#cancel').addEventListener('click', () => dlg.close());
+$('#mk').addEventListener('submit', async e => {
+  e.preventDefault();
+  const name = normalize($('#mname').value);
+  try {
+    const r = await fetch('/api/register?name=' + encodeURIComponent(name), {
+      method: 'POST',
+      headers: { 'X-Nox': '1', 'Content-Type': 'text/plain;charset=utf-8' },
+      body: $('#mhtml').value
+    });
+    if (!r.ok) { $('#err').textContent = await r.text(); return; }
+    dlg.close();
+    if (active) go(active, name);
+  } catch {
+    $('#err').textContent = 'Нет связи с ядром.';
+  }
+});
+
+newTab();
+})();
+</script>
+</body>
+</html>
